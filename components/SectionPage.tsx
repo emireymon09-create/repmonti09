@@ -123,7 +123,6 @@ import {
   longDate,
   mlToUnit,
   startOfHouseholdDay,
-  measuredOn,
   toHouseholdInputValue,
   unitToMl,
 } from '@/lib/format'

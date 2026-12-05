@@ -18,7 +18,6 @@ export const es: Dictionary = {
   'common.deleted': 'Borrado',
   'common.notes': 'Notas',
   'common.notesOptional': 'Notas (opcional)',
-  'common.unitOptional': '{unit} (opcional)',
   'common.timeItHappened': 'Hora en que pasó',
   'common.notSyncedYet': 'Todavía sin sincronizar',
   'common.queued': 'Guardado en este dispositivo — se sincroniza cuando vuelva la conexión',
@@ -117,7 +116,6 @@ export const es: Dictionary = {
   // "Estadísticas" no entra en la barra inferior; el título de la página sí lo
   // dice completo. Mismo criterio que "Medidas" por "Crecimiento".
   'nav.statistics': 'Datos',
-  'nav.version': 'Historial de versiones',
   'menu.versionHistory': 'Versión {version} — historial de versiones',
   'menu.theme': 'Tema',
   'theme.light': 'Claro',
@@ -291,7 +289,6 @@ export const es: Dictionary = {
     '¿Borrar este registro? Deja de contar en los totales; no cambia nada más.',
   'category.entries': 'Todos los registros',
   'kpi.last24h': 'Últimas 24 horas',
-  'kpi.week': 'Últimos 7 días',
   'kpi.feedings': 'Tomas',
   'kpi.breast': 'Pecho',
   'kpi.bottleVolume': 'Total en biberón',
@@ -573,9 +570,7 @@ export const es: Dictionary = {
     'Juntá biberones fríos y sin vencer en uno. Queda con la caducidad más temprana; los otros quedan libres.',
   'combine.needTwo': 'Para combinar hacen falta al menos dos biberones fríos y sin vencer.',
   'combine.pick': 'Biberones a combinar',
-  'combine.pickAria': 'Combinar {label}',
   'combine.target': 'Pasar todo a',
-  'combine.targetAria': 'Pasar todo a {label}',
   'combine.option': '{label} · {amount} · vence {when}',
   'combine.submit': 'Combinar',
   'combine.pickMore': 'Elegí al menos dos biberones.',
@@ -681,9 +676,6 @@ export const es: Dictionary = {
 
   // ------------------------------------------------------------ estadísticas (/statistics)
   'stats.title': 'Estadísticas',
-  'stats.empty': 'Todavía no hay gráficos acá',
-  'stats.emptyHint':
-    'En esta pantalla se van a dibujar las tomas, los pañales y el sueño a lo largo de los días y las semanas. Hasta que estén, los totales de las últimas 24 horas y de los últimos 7 días están en la página de cada sección.',
 
   // ------------------------------------------------------------ history
   'history.title': 'Historial',
@@ -767,16 +759,13 @@ export const es: Dictionary = {
   'stats.diapers': 'Pañales',
   'stats.sleep': 'Sueño',
   'stats.growth': 'Crecimiento',
-  'stats.perDay': 'Por día',
   'stats.chartFeedings': 'Tomas por día, esta semana',
-  'stats.chartBottle': 'Biberón por día, esta semana',
   'stats.chartDiapers': 'Pañales por día, esta semana',
   'stats.chartSleep': 'Horas de sueño por día, esta semana',
   'stats.chartWeight': 'Peso, todas las mediciones',
   'stats.noRows': 'Esta semana no se registró nada',
   'stats.noGrowth': 'Todavía no hay mediciones',
   'stats.dailyAverage': 'Promedio por día',
-  'stats.weekTotal': 'Total de la semana',
   'stats.latestWeight': 'Último peso',
   'stats.latestHeight': 'Última talla',
   'stats.since': 'Desde la anterior',
