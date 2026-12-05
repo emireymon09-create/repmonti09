@@ -1,5 +1,40 @@
 {
   "root": true,
   "extends": ["next/core-web-vitals", "prettier"],
-  "ignorePatterns": [".next/", "node_modules/", "public/sw.js"]
+  "ignorePatterns": [".next/", "node_modules/", "public/sw.js"],
+  "overrides": [
+    {
+      "files": ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[callee.type='MemberExpression'][callee.property.name='from'][callee.object.name!='Array'][callee.object.name!='Buffer']",
+            "message": "Do not query Supabase directly in pages, components, or route handlers. Move client queries to lib/db.ts and server queries to lib/<domain>/server.ts."
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "app/**/page.{ts,tsx}",
+        "app/layout.{ts,tsx}",
+        "components/**/*.{ts,tsx}",
+        "lib/db.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/lib/supabaseAdmin", "@/lib/*/server", "**/supabaseAdmin", "**/server"],
+                "message": "Server-only module (uses service_role or bypasses RLS). Import it only from app/api/**/route.ts or lib/*/server.ts; client code must go through lib/db.ts."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }
