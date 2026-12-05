@@ -26,11 +26,7 @@ import {
   recentNursing,
   recentPumping,
   recentSleep,
-  updateDiaper,
-  updateFeeding,
-  updateNursing,
   updatePumpingSession,
-  updateSleep,
   voidBottleFeed,
   voidDiaper,
   voidFeeding,
@@ -42,13 +38,8 @@ import {
 } from '@/lib/db'
 import { BottleEditPanel, legacyBottleLine, notReturnedLines } from '@/components/BottleEditPanel'
 import { BottleSlotPicker } from '@/components/BottleSlotPicker'
-import { LeftoverField, type LeftoverValue } from '@/components/LeftoverField'
-import {
-  DEFAULT_BOTTLE_COUNT,
-  containerBalance,
-  validateLeftover,
-  type LostReason,
-} from '@/lib/milkBottles'
+import { EntryEditPanel, type EditableRow } from '@/components/EntryEditPanel'
+import { DEFAULT_BOTTLE_COUNT, containerBalance, type LostReason } from '@/lib/milkBottles'
 import type { MessageKey } from '@/lib/i18n'
 import { useSync } from '@/lib/useSync'
 import { flashMs } from '@/lib/flash'
@@ -71,9 +62,7 @@ import {
 import type {
   ActivityEntry,
   DiaperChange,
-  DiaperType,
   Feeding,
-  FeedingType,
   MilkContainer,
   MilkDiscard,
   MilkTransfer,
@@ -81,7 +70,6 @@ import type {
   MilkSettings,
   NursingSession,
   PumpingSession,
-  Side,
   SleepSession,
   WithPending,
 } from '@/lib/types'
@@ -92,9 +80,7 @@ import {
   fromHouseholdInputValue,
   householdToday,
   longDate,
-  mlToUnit,
   toHouseholdInputValue,
-  unitToMl,
 } from '@/lib/format'
 
 const HISTORY_LIMIT = 200
@@ -225,20 +211,6 @@ export default function HistoryPage() {
   const [editing, setEditing] = useState<EditTarget | null>(null)
   useReturnFocus(editing && `${editing.kind}-${editing.id}`, !busy)
 
-  // One small set of form fields, shared across kinds — only the ones
-  // relevant to the entry being edited are ever shown or read.
-  const [fType, setFType] = useState<FeedingType>('bottle')
-  const [fAmount, setFAmount] = useState('')
-  const [fAt, setFAt] = useState('')
-  // "Sobró" of a bottle without a breakdown (D-11b).
-  const [fLeftover, setFLeftover] = useState<LeftoverValue>({ ml: null, bad: false })
-  const [dType, setDType] = useState<DiaperType>('both')
-  const [dAt, setDAt] = useState('')
-  const [nSide, setNSide] = useState<Side>('left')
-  const [nStart, setNStart] = useState('')
-  const [nEnd, setNEnd] = useState('')
-  const [sStart, setSStart] = useState('')
-  const [sEnd, setSEnd] = useState('')
   // Left and right on their own, as on /pumping (0014): the side is derived
   // from which breast gave milk, never picked. `pBase` is what the fields
   // were prefilled with, so an untouched field keeps the exact stored ml.
@@ -454,34 +426,31 @@ export default function HistoryPage() {
     return (l.ml ?? 0) + (r.ml ?? 0) > 0
   }
 
+  function editableRowOf(entry: ActivityEntry): EditableRow | null {
+    if (entry.kind === 'feeding') {
+      const row = feedings.find((r) => r.id === entry.id)
+      return row ? { kind: 'feeding', row, estimate: estimates.get(row.id) } : null
+    }
+    if (entry.kind === 'diaper') {
+      const row = diapers.find((r) => r.id === entry.id)
+      return row ? { kind: 'diaper', row } : null
+    }
+    if (entry.kind === 'nursing') {
+      const row = nursing.find((r) => r.id === entry.id)
+      return row && row.ended_at ? { kind: 'nursing', row } : null
+    }
+    if (entry.kind === 'sleep') {
+      const row = sleep.find((r) => r.id === entry.id)
+      return row && row.ended_at ? { kind: 'sleep', row } : null
+    }
+    return null
+  }
+
   function startEdit(entry: ActivityEntry) {
     if (!isEditable(entry.kind)) return
     setErr(null)
 
-    if (entry.kind === 'feeding') {
-      const row = feedings.find((r) => r.id === entry.id)
-      if (!row) return
-      setFType(row.feeding_type)
-      setFLeftover({ ml: row.leftover_ml ?? null, bad: false })
-      setFAmount(row.amount_ml != null ? String(mlToUnit(row.amount_ml, DISPLAY_UNIT)) : '')
-      setFAt(toHouseholdInputValue(new Date(row.fed_at)))
-    } else if (entry.kind === 'diaper') {
-      const row = diapers.find((r) => r.id === entry.id)
-      if (!row) return
-      setDType(row.diaper_type)
-      setDAt(toHouseholdInputValue(new Date(row.changed_at)))
-    } else if (entry.kind === 'nursing') {
-      const row = nursing.find((r) => r.id === entry.id)
-      if (!row || !row.ended_at) return
-      setNSide(row.side)
-      setNStart(toHouseholdInputValue(new Date(row.started_at)))
-      setNEnd(toHouseholdInputValue(new Date(row.ended_at)))
-    } else if (entry.kind === 'sleep') {
-      const row = sleep.find((r) => r.id === entry.id)
-      if (!row || !row.ended_at) return
-      setSStart(toHouseholdInputValue(new Date(row.started_at)))
-      setSEnd(toHouseholdInputValue(new Date(row.ended_at)))
-    } else {
+    if (entry.kind === 'pumping') {
       const row = pumping.find((r) => r.id === entry.id)
       if (!row) return
       // A session from before left/right carries only a total: it goes in
@@ -493,123 +462,66 @@ export default function HistoryPage() {
       setPNotes(row.notes ?? '')
       setPAt(toHouseholdInputValue(new Date(row.pumped_at)))
       setPBottle(null)
+    } else if (!editableRowOf(entry)) {
+      return
     }
 
     setEditing({ kind: entry.kind, id: entry.id })
   }
 
-  async function saveEdit() {
-    if (!editing || !baby || busy) return
+  async function savePumpingEdit() {
+    if (!editing || editing.kind !== 'pumping' || !baby || busy) return
     setBusy(true)
     setErr(null)
 
-    let result: { error: string | null; queued?: boolean }
-
-    const editedFeed =
-      editing.kind === 'feeding' ? feedings.find((r) => r.id === editing.id) : undefined
-    // Behind its own insert when that is still queued (see `write` in lib/db.ts).
-    const queueOnly = !!editedFeed?.pending
-    if (editing.kind === 'feeding' && editedFeed && isInventoryBottleFeed(editedFeed)) {
-      // A bottle with a breakdown is saved by its own panel (BottleEditPanel).
+    // The same path as the edit on /pumping (0014): through
+    // update_pumping_session, so the container follows the new amount and
+    // is never left below what already went into bottles.
+    const row = pumping.find((r) => r.id === editing.id)
+    if (!row) {
       setBusy(false)
       return
-    } else if (editing.kind === 'feeding') {
-      const amount = fAmount.trim() === '' ? null : Number(fAmount)
-      if (amount !== null && (!Number.isFinite(amount) || amount < 0)) {
-        setErr(t('history.amountNotNumber', { unit: t(`unit.${DISPLAY_UNIT}`) }))
-        setBusy(false)
-        return
-      }
-      const amountMl = fType === 'bottle' && amount !== null ? unitToMl(amount, DISPLAY_UNIT) : null
-      // "Sobró" belongs to a bottle (D-11b) and is never more than its total.
-      const leftoverMl = fType === 'bottle' ? fLeftover.ml : null
-      const leftoverProblem =
-        fType === 'bottle' && fLeftover.bad
-          ? 'bottle.leftoverNotNumber'
-          : validateLeftover(leftoverMl, amountMl ?? 0) === 'too_much'
-            ? 'bottle.leftoverTooMuch'
-            : null
-      if (leftoverProblem) {
-        setErr(t(leftoverProblem))
-        setBusy(false)
-        return
-      }
-      result = await updateFeeding(
-        editing.id,
-        {
-          feeding_type: fType,
-          amount_ml: amountMl,
-          fed_at: fromHouseholdInputValue(fAt),
-          leftover_ml: leftoverMl,
-        },
-        { queueOnly },
-      )
-    } else if (editing.kind === 'diaper') {
-      result = await updateDiaper(editing.id, {
-        diaper_type: dType,
-        changed_at: fromHouseholdInputValue(dAt),
-      })
-    } else if (editing.kind === 'nursing') {
-      result = await updateNursing(editing.id, {
-        side: nSide,
-        started_at: fromHouseholdInputValue(nStart),
-        ended_at: fromHouseholdInputValue(nEnd),
-      })
-    } else if (editing.kind === 'sleep') {
-      result = await updateSleep(editing.id, {
-        started_at: fromHouseholdInputValue(sStart),
-        ended_at: fromHouseholdInputValue(sEnd),
-      })
-    } else {
-      // The same path as the edit on /pumping (0014): through
-      // update_pumping_session, so the container follows the new amount and
-      // is never left below what already went into bottles.
-      const row = pumping.find((r) => r.id === editing.id)
-      if (!row) {
-        setBusy(false)
-        return
-      }
-      const l = keepMl(pLeft, pBase.left, row.left_ml)
-      const r = keepMl(pRight, pBase.right, row.right_ml)
-      if (l.problem || r.problem) {
-        setErr(t('milk.amountNotNumber'))
-        setBusy(false)
-        return
-      }
-      if (isDustMl((l.ml ?? 0) + (r.ml ?? 0))) {
-        setErr(t('milk.amountTooSmall'))
-        setBusy(false)
-        return
-      }
-      const pumpedAt = fromHouseholdInputValue(pAt)
-      if (Date.parse(pumpedAt) > Date.now()) {
-        setErr(t('past.inFuture'))
-        setBusy(false)
-        return
-      }
-      const container = containerOf(row.id)
-      const served = servedOf(container)
-      if (container && served > SERVED_EPSILON_ML && (l.ml ?? 0) + (r.ml ?? 0) < served) {
-        setErr(milkErrorText(`milk_served_exceeds_amount:${container.label}`, lang))
-        setBusy(false)
-        return
-      }
-      result = await updatePumpingSession(
-        row.id,
-        { left_ml: l.ml, right_ml: r.ml, notes: pNotes.trim() || null, pumped_at: pumpedAt },
-        { containers: liveContainers, rules },
-        { pending: !!row.pending, legacy: isLegacyPumping(row), label: pBottle },
-      )
-      if (result.error === MILK_BOTTLE_NEEDED || /^milk_label_taken:/.test(result.error ?? '')) {
-        // The session gains its first container (AJ-5): the bottle has to be
-        // chosen, and one another phone just filled can't be. Nothing was saved.
-        setPBottle(null)
-        setErr(milkErrorText(result.error, lang))
-        setBusy(false)
-        setTimeout(() => pPickerRef.current?.focus(), 0)
-        if (result.error !== MILK_BOTTLE_NEEDED) refresh(baby.id)
-        return
-      }
+    }
+    const l = keepMl(pLeft, pBase.left, row.left_ml)
+    const r = keepMl(pRight, pBase.right, row.right_ml)
+    if (l.problem || r.problem) {
+      setErr(t('milk.amountNotNumber'))
+      setBusy(false)
+      return
+    }
+    if (isDustMl((l.ml ?? 0) + (r.ml ?? 0))) {
+      setErr(t('milk.amountTooSmall'))
+      setBusy(false)
+      return
+    }
+    const pumpedAt = fromHouseholdInputValue(pAt)
+    if (Date.parse(pumpedAt) > Date.now()) {
+      setErr(t('past.inFuture'))
+      setBusy(false)
+      return
+    }
+    const container = containerOf(row.id)
+    const served = servedOf(container)
+    if (container && served > SERVED_EPSILON_ML && (l.ml ?? 0) + (r.ml ?? 0) < served) {
+      setErr(milkErrorText(`milk_served_exceeds_amount:${container.label}`, lang))
+      setBusy(false)
+      return
+    }
+    const result = await updatePumpingSession(
+      row.id,
+      { left_ml: l.ml, right_ml: r.ml, notes: pNotes.trim() || null, pumped_at: pumpedAt },
+      { containers: liveContainers, rules },
+      { pending: !!row.pending, legacy: isLegacyPumping(row), label: pBottle },
+    )
+    if (result.error === MILK_BOTTLE_NEEDED || /^milk_label_taken:/.test(result.error ?? '')) {
+      // The session gains its first container (AJ-5): the bottle has to be
+      // chosen, and one another phone just filled can't be. Nothing was saved.
+      setPBottle(null)
+      setErr(milkErrorText(result.error, lang))
+      setBusy(false)
+      setTimeout(() => pPickerRef.current?.focus(), 0)
+      if (result.error !== MILK_BOTTLE_NEEDED) refresh(baby.id)
+      return
     }
 
     if (result.error) {
@@ -787,182 +699,30 @@ export default function HistoryPage() {
                         />
                       )}
 
-                      {isEditing && editing.kind === 'feeding' && !locked && (
-                        <div className="edit-panel">
-                          <div className="row">
-                            {(['bottle', 'solid', 'nursing'] as FeedingType[]).map((type) => (
-                              <Btn
-                                key={type}
-                                variant={fType === type ? 'action' : 'quiet'}
-                                onClick={() => setFType(type)}
-                              >
-                                {t(`feedingButton.${type}`)}
-                              </Btn>
-                            ))}
-                          </div>
-                          {fType === 'bottle' && (
-                            <input
-                              className="input narrow"
-                              value={fAmount}
-                              onChange={(e) => setFAmount(e.target.value)}
-                              inputMode="decimal"
-                              placeholder={t(`unit.${DISPLAY_UNIT}`)}
-                              aria-label={t('history.amountIn', {
-                                unit: t(`unit.${DISPLAY_UNIT}`),
-                              })}
+                      {isEditing &&
+                        editing.kind !== 'pumping' &&
+                        !(editing.kind === 'feeding' && locked) &&
+                        (() => {
+                          const target = editableRowOf(entry)
+                          if (!target) return null
+                          return (
+                            <EntryEditPanel
+                              key={`${entry.kind}-${entry.id}`}
+                              target={target}
+                              idPrefix={`history-${entry.id}`}
+                              maxInput={toHouseholdInputValue()}
+                              onCancel={() => setEditing(null)}
+                              onError={(message) => setErr(message)}
+                              onSaved={(message) => {
+                                setErr(null)
+                                setEditing(null)
+                                confirm(message)
+                                refresh(baby.id)
+                                reloadPending()
+                              }}
                             />
-                          )}
-                          {fType === 'bottle' && feedRow && estimates.get(feedRow.id) && (
-                            // The estimate is shown, never edited (D-14b).
-                            <p className="meta">
-                              {legacyBottleLine(
-                                { ...feedRow, leftover_ml: null },
-                                estimates.get(feedRow.id),
-                                lang,
-                              )}{' '}
-                              {t('bottle.estimatedHint')}
-                            </p>
-                          )}
-                          {fType === 'bottle' && (
-                            <LeftoverField
-                              key={entry.id}
-                              id={`history-leftover-${entry.id}`}
-                              initialMl={feedRow?.leftover_ml ?? null}
-                              disabled={busy}
-                              onChange={setFLeftover}
-                            />
-                          )}
-                          <input
-                            type="datetime-local"
-                            className="input"
-                            value={fAt}
-                            onChange={(e) => setFAt(e.target.value)}
-                            max={toHouseholdInputValue()}
-                            aria-label={t('common.timeItHappened')}
-                          />
-                          <div className="row-tight">
-                            <Btn disabled={busy} onClick={saveEdit}>
-                              {t('common.save')}
-                            </Btn>
-                            <Btn variant="quiet" onClick={() => setEditing(null)}>
-                              {t('common.cancel')}
-                            </Btn>
-                          </div>
-                        </div>
-                      )}
-
-                      {isEditing && editing.kind === 'diaper' && (
-                        <div className="edit-panel">
-                          <div className="row">
-                            {(['wet', 'dirty', 'both'] as DiaperType[]).map((type) => (
-                              <Btn
-                                key={type}
-                                variant={dType === type ? 'action' : 'quiet'}
-                                onClick={() => setDType(type)}
-                              >
-                                {t(`diaperButton.${type}`)}
-                              </Btn>
-                            ))}
-                          </div>
-                          <input
-                            type="datetime-local"
-                            className="input"
-                            value={dAt}
-                            onChange={(e) => setDAt(e.target.value)}
-                            max={toHouseholdInputValue()}
-                            aria-label={t('common.timeItHappened')}
-                          />
-                          <div className="row-tight">
-                            <Btn disabled={busy} onClick={saveEdit}>
-                              {t('common.save')}
-                            </Btn>
-                            <Btn variant="quiet" onClick={() => setEditing(null)}>
-                              {t('common.cancel')}
-                            </Btn>
-                          </div>
-                        </div>
-                      )}
-
-                      {isEditing && editing.kind === 'nursing' && (
-                        <div className="edit-panel">
-                          <div className="row">
-                            {(['left', 'right'] as Side[]).map((s) => (
-                              <Btn
-                                key={s}
-                                variant={nSide === s ? 'action' : 'quiet'}
-                                onClick={() => setNSide(s)}
-                              >
-                                {t(`sideButton.${s}`)}
-                              </Btn>
-                            ))}
-                          </div>
-                          <label className="label" htmlFor="nursing-start">
-                            {t('common.started')}
-                          </label>
-                          <input
-                            id="nursing-start"
-                            type="datetime-local"
-                            className="input"
-                            value={nStart}
-                            onChange={(e) => setNStart(e.target.value)}
-                            max={toHouseholdInputValue()}
-                          />
-                          <label className="label" htmlFor="nursing-end">
-                            {t('common.ended')}
-                          </label>
-                          <input
-                            id="nursing-end"
-                            type="datetime-local"
-                            className="input"
-                            value={nEnd}
-                            onChange={(e) => setNEnd(e.target.value)}
-                            max={toHouseholdInputValue()}
-                          />
-                          <div className="row-tight">
-                            <Btn disabled={busy} onClick={saveEdit}>
-                              {t('common.save')}
-                            </Btn>
-                            <Btn variant="quiet" onClick={() => setEditing(null)}>
-                              {t('common.cancel')}
-                            </Btn>
-                          </div>
-                        </div>
-                      )}
-
-                      {isEditing && editing.kind === 'sleep' && (
-                        <div className="edit-panel">
-                          <label className="label" htmlFor="sleep-start">
-                            {t('common.started')}
-                          </label>
-                          <input
-                            id="sleep-start"
-                            type="datetime-local"
-                            className="input"
-                            value={sStart}
-                            onChange={(e) => setSStart(e.target.value)}
-                            max={toHouseholdInputValue()}
-                          />
-                          <label className="label" htmlFor="sleep-end">
-                            {t('common.ended')}
-                          </label>
-                          <input
-                            id="sleep-end"
-                            type="datetime-local"
-                            className="input"
-                            value={sEnd}
-                            onChange={(e) => setSEnd(e.target.value)}
-                            max={toHouseholdInputValue()}
-                          />
-                          <div className="row-tight">
-                            <Btn disabled={busy} onClick={saveEdit}>
-                              {t('common.save')}
-                            </Btn>
-                            <Btn variant="quiet" onClick={() => setEditing(null)}>
-                              {t('common.cancel')}
-                            </Btn>
-                          </div>
-                        </div>
-                      )}
+                          )
+                        })()}
 
                       {isEditing && editing.kind === 'pumping' && (
                         <div className="edit-panel">
@@ -1038,7 +798,7 @@ export default function HistoryPage() {
                             aria-label={t('common.timeItHappened')}
                           />
                           <div className="row-tight">
-                            <Btn disabled={busy} onClick={saveEdit}>
+                            <Btn disabled={busy} onClick={savePumpingEdit}>
                               {t('common.save')}
                             </Btn>
                             <Btn variant="quiet" onClick={() => setEditing(null)}>
