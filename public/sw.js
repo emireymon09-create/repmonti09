@@ -20,11 +20,11 @@
  *     ways that look like the app is broken rather than offline.
  */
 
-const VERSION = 'amelia-v6'
+const VERSION = 'amelia-v7'
 const SHELL = `${VERSION}-shell`
 const ASSETS = `${VERSION}-assets`
 
-// Enough to boot every screen with no network.
+// Enough to boot every screen with no network (mirrored from lib/routes.ts).
 const PRECACHE = [
   '/dashboard',
   '/feeding',
@@ -36,6 +36,7 @@ const PRECACHE = [
   '/statistics',
   '/history',
   '/settings',
+  '/version',
   '/login',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
