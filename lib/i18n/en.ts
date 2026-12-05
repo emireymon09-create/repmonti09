@@ -21,7 +21,6 @@ export const en = {
   'common.deleted': 'Deleted',
   'common.notes': 'Notes',
   'common.notesOptional': 'Notes (optional)',
-  'common.unitOptional': '{unit} (optional)',
   'common.timeItHappened': 'Time it happened',
   'common.notSyncedYet': 'Not synced yet',
   'common.queued': 'Saved on this device — will sync when you’re back online',
@@ -121,7 +120,6 @@ export const en = {
   // Short on purpose: the phone's bottom bar gives each of its four items
   // ~93px at 390px, and the page title says the long name.
   'nav.statistics': 'Stats',
-  'nav.version': 'Version history',
   'menu.versionHistory': 'Version {version} — version history',
   'menu.theme': 'Theme',
   'theme.light': 'Light',
@@ -299,7 +297,6 @@ export const en = {
   // la etiqueta no puede decir "Today" — a las 00:10 la toma de las 23:50
   // sigue adentro.
   'kpi.last24h': 'Last 24 hours',
-  'kpi.week': 'Last 7 days',
   'kpi.feedings': 'Feedings',
   'kpi.breast': 'Breast',
   'kpi.bottleVolume': 'Bottle total',
@@ -583,9 +580,7 @@ export const en = {
     'Pour cold, unexpired bottles into one. It keeps the earliest expiry; the others are left free.',
   'combine.needTwo': 'You need at least two cold bottles that haven’t expired to combine.',
   'combine.pick': 'Bottles to combine',
-  'combine.pickAria': 'Combine {label}',
   'combine.target': 'Pour into',
-  'combine.targetAria': 'Pour into {label}',
   'combine.option': '{label} · {amount} · use by {when}',
   'combine.submit': 'Combine',
   'combine.pickMore': 'Choose at least two bottles.',
@@ -687,11 +682,6 @@ export const en = {
 
   // ------------------------------------------------------------ statistics (/statistics)
   'stats.title': 'Statistics',
-  'stats.empty': 'No charts here yet',
-  // "the last 24 hours", never "today": the section cards count a rolling
-  // window now, and this line points at them (lib/kpis.ts, kpi.last24h).
-  'stats.emptyHint':
-    'This screen is where feedings, diapers and sleep will be drawn across days and weeks. Until it is, the totals for the last 24 hours and the last 7 days are on each section’s own page.',
 
   // ------------------------------------------------------------ history
   'history.title': 'History',
@@ -782,16 +772,13 @@ export const en = {
   'stats.diapers': 'Diapers',
   'stats.sleep': 'Sleep',
   'stats.growth': 'Growth',
-  'stats.perDay': 'Per day',
   'stats.chartFeedings': 'Feedings a day, this week',
-  'stats.chartBottle': 'Bottle a day, this week',
   'stats.chartDiapers': 'Diapers a day, this week',
   'stats.chartSleep': 'Hours asleep a day, this week',
   'stats.chartWeight': 'Weight, every measurement so far',
   'stats.noRows': 'Nothing logged this week',
   'stats.noGrowth': 'No measurements yet',
   'stats.dailyAverage': 'Daily average',
-  'stats.weekTotal': 'Week total',
   'stats.latestWeight': 'Latest weight',
   'stats.latestHeight': 'Latest length',
   'stats.since': 'Since the one before',
