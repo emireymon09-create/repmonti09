@@ -1,3 +1,5 @@
+import { PRIVATE_PAGES } from '@/lib/routes'
+
 /**
  * The app's pages the service worker keeps for opening with no
  * connection (public/sw.js).
@@ -10,18 +12,7 @@
  * same static, English shell for everyone. Data never goes through the
  * worker (CLAUDE.md §5.5); offline data is lib/lastSeen.ts.
  */
-export const OFFLINE_PAGES = [
-  '/dashboard',
-  '/feeding',
-  '/diapers',
-  '/sleep',
-  '/history',
-  '/growth',
-  '/pumping',
-  '/statistics',
-  '/appointments',
-  '/settings',
-]
+export const OFFLINE_PAGES: readonly string[] = PRIVATE_PAGES
 
 let warmed = false
 
