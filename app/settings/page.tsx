@@ -64,6 +64,7 @@ import {
 } from '@/lib/schedule'
 import { createClient } from '@/lib/supabaseClient'
 import { forgetSeen } from '@/lib/lastSeen'
+import { looksOffline } from '@/lib/queue'
 import { forgetAlertsOnSignOut } from '@/lib/push/client'
 import { useTheme, type Theme } from '@/lib/theme'
 import { useLanguageChoice, useT } from '@/lib/i18n/react'
@@ -229,13 +230,25 @@ function ScheduleSettings({ familyId }: { familyId: string | null }) {
   const save = useCallback(
     async (patch: FamilySettings) => {
       if (!familyId || busy) return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setFlash(null)
+        setErr(t('settings.thresholdOffline'))
+        return
+      }
       setBusy(true)
       setErr(null)
       setFlash(null)
       const res = await saveFamilySettings(familyId, patch)
       setBusy(false)
-      if (res.error) setErr(t('settings.thresholdCouldNotSave', { error: res.error }))
-      else setFlash(t('settings.thresholdSaved'))
+      if (res.error) {
+        setErr(
+          looksOffline(res.error)
+            ? t('settings.thresholdOffline')
+            : t('settings.thresholdCouldNotSave', { error: res.error }),
+        )
+      } else {
+        setFlash(t('settings.thresholdSaved'))
+      }
     },
     [familyId, busy, t],
   )
