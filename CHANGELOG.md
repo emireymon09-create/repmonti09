@@ -4,6 +4,12 @@ Every version of Amelia, newest first. The current version is the `version`
 field in `package.json`; this file is the history. A test fails if the two
 disagree. Shown in the app under the settings gear → Version history.
 
+## [0.14.5] - 2026-12-06
+
+Database migrations are now checked automatically for security and numbering mistakes before they ship.
+
+- **Automated SQL migration checks:** unit tests now verify sequential migration numbering, row-level security on every new table, pinned `search_path` on SQL functions, `UPDATE` policies on soft-deletable tables, and explicit access rules on new tables without needing Docker.
+
 ## [0.14.4] - 2026-12-06
 
 Changing reminder thresholds offline now shows a clear offline message, and unused code and dictionary keys are blocked automatically.
