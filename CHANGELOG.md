@@ -4,6 +4,13 @@ Every version of Amelia, newest first. The current version is the `version`
 field in `package.json`; this file is the history. A test fails if the two
 disagree. Shown in the app under the settings gear → Version history.
 
+## [0.14.1] - 2026-12-06
+
+Deleted sleep sessions can no longer be closed again by a device event, and database access rules are enforced automatically.
+
+- **Device sleep events ignore deleted sessions:** an incoming sleep-end event from the home monitor skips soft-deleted sessions and surfaces read errors instead of ignoring them.
+- **Automated data-access guardrails:** lint and unit tests now keep database queries out of route handlers and UI files, block browser code from importing server-only database modules, and check soft-delete filtering on every read.
+
 ## [0.14.0] - 2026-10-08
 
 The next bottle now comes with a recipe, and the app keeps track of Similac.

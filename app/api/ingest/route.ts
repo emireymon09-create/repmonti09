@@ -8,6 +8,7 @@ import {
   readJson,
   resolveBabyForDevice,
 } from '@/lib/deviceAuth'
+import { recordIngestEvent } from '@/lib/device/server'
 
 // La única puerta por la que la casa (NUC / Home Assistant) le habla a
 // Supabase. Se autentica con un token de dispositivo propio (device_tokens,
@@ -55,49 +56,16 @@ export async function POST(req: NextRequest) {
   // Validar el payload antes de tocar babies: la basura no genera queries.
   const target = await resolveBabyForDevice(supabase, identity, baby_id)
   if (isDeviceFailure(target)) return deviceFailureResponse(target)
-  const babyId = target.babyId
 
-  // Sleep session start/end gets its own table instead of a generic event
-  if (kind === 'sleep_start') {
-    const { error } = await supabase.from('sleep_sessions').insert({
-      baby_id: babyId,
-      started_at: occurred_at ?? new Date().toISOString(),
-      source: 'nuc_derived',
-    })
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ ok: true })
-  }
-
-  if (kind === 'sleep_end') {
-    // closes the most recent open nuc_derived session for this baby
-    const { data: openSession } = await supabase
-      .from('sleep_sessions')
-      .select('id')
-      .eq('baby_id', babyId)
-      .eq('source', 'nuc_derived')
-      .is('ended_at', null)
-      .order('started_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (openSession) {
-      const { error } = await supabase
-        .from('sleep_sessions')
-        .update({ ended_at: occurred_at ?? new Date().toISOString() })
-        .eq('id', openSession.id)
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-    return NextResponse.json({ ok: true })
-  }
-
-  // Generic event (sound_alert, motion_start, motion_end)
-  const { error } = await supabase.from('monitor_events').insert({
-    baby_id: babyId,
-    event_type,
-    occurred_at: occurred_at ?? new Date().toISOString(),
-    meta: meta ?? null,
-  })
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  const at = typeof occurred_at === 'string' ? occurred_at : new Date().toISOString()
+  const result = await recordIngestEvent(
+    supabase,
+    target.babyId,
+    kind === 'sleep_start' || kind === 'sleep_end'
+      ? { kind, occurred_at: at }
+      : { kind: 'monitor', event_type: event_type as string, occurred_at: at, meta },
+  )
+  if (isDeviceFailure(result)) return deviceFailureResponse(result)
 
   return NextResponse.json({ ok: true })
 }

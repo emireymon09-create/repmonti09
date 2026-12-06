@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { DeviceFailure } from '@/lib/deviceAuth'
+import { clockTime, durationBetween } from '@/lib/format'
 import { DEFAULT_FAMILY_SETTINGS, dueFrom, lastFeedingEnd, type DueState } from '@/lib/schedule'
 import type { DiaperType, Feeding, NursingSession, Side } from '@/lib/types'
+
+if (typeof window !== 'undefined') {
+  throw new Error('lib/device/server.ts is server-only')
+}
 
 /**
  * SOLO SERVIDOR: las queries de los endpoints de la pantalla del cambiador
@@ -200,5 +205,129 @@ export async function readDeviceStatus(
     last_feeding_end: lastEnded?.endedAt ?? null,
     feed_due: due ? { due_at: due.dueAt, overdue: due.overdue } : null,
     last_diaper: diaper ? { at: diaper.changed_at, type: diaper.diaper_type } : null,
+  }
+}
+
+// ------------------------------------------------------------------ ingest
+
+export type IngestEvent =
+  | { kind: 'sleep_start'; occurred_at: string }
+  | { kind: 'sleep_end'; occurred_at: string }
+  | { kind: 'monitor'; event_type: string; occurred_at: string; meta: unknown }
+
+export async function recordIngestEvent(
+  db: SupabaseClient,
+  babyId: string,
+  event: IngestEvent,
+): Promise<{ ok: true } | DeviceFailure> {
+  if (event.kind === 'sleep_start') {
+    const { error } = await db.from('sleep_sessions').insert({
+      baby_id: babyId,
+      started_at: event.occurred_at,
+      source: 'nuc_derived',
+    })
+    if (error) return { status: 500, error: error.message }
+    return { ok: true }
+  }
+
+  if (event.kind === 'sleep_end') {
+    const { data: openSession, error: findErr } = await db
+      .from('sleep_sessions')
+      .select('id')
+      .eq('baby_id', babyId)
+      .eq('source', 'nuc_derived')
+      .is('ended_at', null)
+      .is('voided_at', null)
+      .order('started_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (findErr) return { status: 500, error: findErr.message }
+
+    if (openSession) {
+      const { error } = await db
+        .from('sleep_sessions')
+        .update({ ended_at: event.occurred_at })
+        .eq('id', openSession.id)
+      if (error) return { status: 500, error: error.message }
+    }
+    return { ok: true }
+  }
+
+  const { error } = await db.from('monitor_events').insert({
+    baby_id: babyId,
+    event_type: event.event_type,
+    occurred_at: event.occurred_at,
+    meta: event.meta ?? null,
+  })
+  if (error) return { status: 500, error: error.message }
+  return { ok: true }
+}
+
+// ------------------------------------------------------------------ lactancia rápida
+
+export type NursingToggleResult = {
+  action: 'started' | 'ended' | 'switched'
+  message: string
+}
+
+export async function toggleNursing(
+  db: SupabaseClient,
+  babyId: string,
+  side: Side,
+  now: Date = new Date(),
+): Promise<NursingToggleResult | DeviceFailure> {
+  const { data: active, error: activeErr } = await db
+    .from('nursing_sessions')
+    .select('id, side, started_at')
+    .eq('baby_id', babyId)
+    .is('ended_at', null)
+    .is('voided_at', null)
+    .order('started_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (activeErr) return { status: 500, error: activeErr.message }
+
+  const at = now.toISOString()
+
+  if (!active) {
+    const { error } = await db.from('nursing_sessions').insert({
+      baby_id: babyId,
+      side,
+      started_at: at,
+      ended_at: null,
+    })
+    if (error) return { status: 500, error: error.message }
+    return {
+      action: 'started',
+      message: `Nursing (${side}) started — ${clockTime(at)}`,
+    }
+  }
+
+  if (active.side === side) {
+    const { error } = await db.from('nursing_sessions').update({ ended_at: at }).eq('id', active.id)
+    if (error) return { status: 500, error: error.message }
+    return {
+      action: 'ended',
+      message: `Nursing (${side}) ended — ${durationBetween(active.started_at, at)}`,
+    }
+  }
+
+  const { error: closeErr } = await db
+    .from('nursing_sessions')
+    .update({ ended_at: at })
+    .eq('id', active.id)
+  if (closeErr) return { status: 500, error: closeErr.message }
+
+  const { error: startErr } = await db.from('nursing_sessions').insert({
+    baby_id: babyId,
+    side,
+    started_at: at,
+    ended_at: null,
+  })
+  if (startErr) return { status: 500, error: startErr.message }
+
+  return {
+    action: 'switched',
+    message: `Switched to ${side} — ${active.side} ran ${durationBetween(active.started_at, at)}`,
   }
 }
