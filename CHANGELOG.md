@@ -4,6 +4,13 @@ Every version of Amelia, newest first. The current version is the `version`
 field in `package.json`; this file is the history. A test fails if the two
 disagree. Shown in the app under the settings gear → Version history.
 
+## [0.14.3] - 2026-12-06
+
+Editing entries in History now shares the same validation and layout as Feeding, Diapers, and Sleep.
+
+- **Consistent edit validation in History:** editing a feeding, diaper, nursing, or sleep entry in History now rejects end times before start times and future timestamps, matching the section pages.
+- **No more overflowing edit buttons:** the shared edit panel wraps 3-button pickers cleanly inside their cards, and a unit test prevents future 3-button rows from omitting `row-wrap`.
+
 ## [0.14.2] - 2026-12-06
 
 Version history now opens offline like the rest of the app, and all screens share a single route list.
