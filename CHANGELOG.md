@@ -4,6 +4,13 @@ Every version of Amelia, newest first. The current version is the `version`
 field in `package.json`; this file is the history. A test fails if the two
 disagree. Shown in the app under the settings gear → Version history.
 
+## [0.14.4] - 2026-12-06
+
+Changing reminder thresholds offline now shows a clear offline message, and unused code and dictionary keys are blocked automatically.
+
+- **Clear offline message in Settings:** saving feeding or nap reminder intervals without a connection now explains that they can only be changed online, instead of showing a raw database error.
+- **No unused locals or orphaned translations:** TypeScript now rejects unused locals and parameters, and unit tests fail if a dictionary key in `en`/`es` is unused anywhere in the app.
+
 ## [0.14.3] - 2026-12-06
 
 Editing entries in History now shares the same validation and layout as Feeding, Diapers, and Sleep.

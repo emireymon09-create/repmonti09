@@ -76,6 +76,46 @@ describe('diccionarios', () => {
       source.forEach((text, i) => expect(placeholders(target[i]), key).toEqual(placeholders(text)))
     }
   })
+
+  it('ninguna clave del diccionario quedó huérfana (sin uso en app/, components/ o lib/)', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const sources: string[] = []
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (
+          /\.(ts|tsx)$/.test(e.name) &&
+          !p.endsWith('lib/i18n/en.ts') &&
+          !p.endsWith('lib/i18n/es.ts')
+        ) {
+          sources.push(readFileSync(p, 'utf8'))
+        }
+      }
+    }
+    for (const d of ['app', 'components', 'lib']) walk(join(root, d))
+    const corpus = sources.join('\n')
+
+    const dynamicPrefixes = new Set<string>()
+    for (const m of corpus.matchAll(/`([a-zA-Z0-9_.-]+\.)\$\{/g)) {
+      dynamicPrefixes.add(m[1])
+    }
+
+    const unused = keys.filter((k) => {
+      if (corpus.includes(`'${k}'`) || corpus.includes(`"${k}"`) || corpus.includes(`\`${k}\``)) {
+        return false
+      }
+      for (const prefix of dynamicPrefixes) {
+        if (k.startsWith(prefix)) return false
+      }
+      return true
+    })
+
+    expect(
+      unused,
+      'Remove unused keys from lib/i18n/en.ts and lib/i18n/es.ts, or wire them into the UI if they were forgotten',
+    ).toEqual([])
+  })
 })
 
 describe('U-63: claves de v3 que v4 borró', () => {
