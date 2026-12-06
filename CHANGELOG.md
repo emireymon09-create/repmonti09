@@ -4,6 +4,13 @@ Every version of Amelia, newest first. The current version is the `version`
 field in `package.json`; this file is the history. A test fails if the two
 disagree. Shown in the app under the settings gear → Version history.
 
+## [0.14.2] - 2026-12-06
+
+Version history now opens offline like the rest of the app, and all screens share a single route list.
+
+- **Version history works offline:** `/version` is now warmed after sign-in and precached by the service worker (`amelia-v7`).
+- **Single route list:** auth middleware, offline warming, and the service worker precache are checked against the same route table so new pages can't be missed.
+
 ## [0.14.1] - 2026-12-06
 
 Deleted sleep sessions can no longer be closed again by a device event, and database access rules are enforced automatically.

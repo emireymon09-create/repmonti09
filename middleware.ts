@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { PRIVATE_PAGES } from '@/lib/routes'
 
 /**
  * Guard de auth del lado del servidor.
@@ -10,22 +11,8 @@ import { NextResponse, type NextRequest } from 'next/server'
  * compartida le mostraba el esqueleto de la app a cualquiera que pasara. Y
  * toda ruta nueva que se olvidara del hook nacía desprotegida.
  */
-const PROTECTED = [
-  '/dashboard',
-  '/feeding',
-  '/diapers',
-  '/sleep',
-  '/pumping',
-  '/statistics',
-  '/growth',
-  '/appointments',
-  '/history',
-  '/settings',
-  '/version',
-]
-
 export async function middleware(req: NextRequest) {
-  const needsAuth = PROTECTED.some((p) => req.nextUrl.pathname.startsWith(p))
+  const needsAuth = PRIVATE_PAGES.some((p) => req.nextUrl.pathname.startsWith(p))
   const res = NextResponse.next({ request: { headers: req.headers } })
   if (!needsAuth) return res
 
