@@ -13,9 +13,9 @@
  * The three pages are one component because they are the same page over
  * different tables. It follows /history's offline pattern exactly (the last
  * good rows per read, the queue merged on top, the copy saved on this
- * device, the quick repaint from the queue, stale reads dropped), and its
- * edit panel is a copy of /history's, not an extraction: /history is left
- * untouched.
+ * device, the quick repaint from the queue, stale reads dropped) and shares
+ * `EntryEditPanel` with /history so both screens keep the same edit layout
+ * and range validation.
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -56,10 +56,6 @@ import {
   sleepSince,
   startNursing,
   startSleep,
-  updateDiaper,
-  updateFeeding,
-  updateNursing,
-  updateSleep,
   voidBottleFeed,
   voidDiaper,
   voidFeeding,
@@ -80,6 +76,7 @@ import { useSync } from '@/lib/useSync'
 import { flashMs } from '@/lib/flash'
 import { BottleBuilder, type BottleValue } from '@/components/BottleBuilder'
 import { BottleEditPanel, legacyBottleLine, notReturnedLines } from '@/components/BottleEditPanel'
+import { EntryEditPanel, type EditableRow } from '@/components/EntryEditPanel'
 import { LeftoverField, type LeftoverValue } from '@/components/LeftoverField'
 import { validateLeftover } from '@/lib/milkBottles'
 import { recipe } from '@/lib/milkRecipe'
@@ -101,7 +98,6 @@ import type {
   DiaperChange,
   DiaperType,
   Feeding,
-  FeedingType,
   MilkContainer,
   MilkDiscard,
   MilkDrawdown,
@@ -121,11 +117,9 @@ import {
   fromHouseholdInputValue,
   householdToday,
   longDate,
-  mlToUnit,
   startOfHouseholdDay,
   measuredOn,
   toHouseholdInputValue,
-  unitToMl,
 } from '@/lib/format'
 
 export type Section = 'feeding' | 'diapers' | 'sleep'
@@ -320,21 +314,6 @@ export function SectionPage({ section }: { section: Section }) {
   const [editing, setEditing] = useState<EditTarget | null>(null)
   useReturnFocus(editing && `${editing.kind}-${editing.id}`, !busy)
 
-  // Edit panel fields, as on /history: only the ones for the entry being
-  // edited are shown or read.
-  const [fType, setFType] = useState<FeedingType>('bottle')
-  const [fAmount, setFAmount] = useState('')
-  const [fAt, setFAt] = useState('')
-  // "Sobró" of a bottle without a breakdown (D-11b), in the edit panel.
-  const [fLeftover, setFLeftover] = useState<LeftoverValue>({ ml: null, bad: false })
-  const [dType, setDType] = useState<DiaperType>('both')
-  const [dAt, setDAt] = useState('')
-  const [nSide, setNSide] = useState<Side>('left')
-  const [nStart, setNStart] = useState('')
-  const [nEnd, setNEnd] = useState('')
-  const [sStart, setSStart] = useState('')
-  const [sEnd, setSEnd] = useState('')
-
   // "Log a past one".
   const [pKind, setPKind] = useState<PastFeeding>('breast')
   const [pSide, setPSide] = useState<Side>('left')
@@ -527,112 +506,31 @@ export function SectionPage({ section }: { section: Section }) {
 
   // ------------------------------------------------------------ edit / delete
 
+  function editableRowOf(entry: ActivityEntry): EditableRow | null {
+    if (entry.kind === 'feeding') {
+      const row = shown.feedings.find((r) => r.id === entry.id)
+      return row ? { kind: 'feeding', row, estimate: estimates.get(row.id) } : null
+    }
+    if (entry.kind === 'diaper') {
+      const row = shown.diapers.find((r) => r.id === entry.id)
+      return row ? { kind: 'diaper', row } : null
+    }
+    if (entry.kind === 'nursing') {
+      const row = shown.nursing.find((r) => r.id === entry.id)
+      return row && row.ended_at ? { kind: 'nursing', row } : null
+    }
+    if (entry.kind === 'sleep') {
+      const row = shown.sleep.find((r) => r.id === entry.id)
+      return row && row.ended_at ? { kind: 'sleep', row } : null
+    }
+    return null
+  }
+
   function startEdit(entry: ActivityEntry) {
     if (!isEditable(entry.kind)) return
     setErr(null)
-
-    if (entry.kind === 'feeding') {
-      const row = shown.feedings.find((r) => r.id === entry.id)
-      if (!row) return
-      setFType(row.feeding_type)
-      // A bottle with a breakdown opens BottleEditPanel, which reads the row itself.
-      setFLeftover({ ml: row.leftover_ml ?? null, bad: false })
-      setFAmount(row.amount_ml != null ? String(mlToUnit(row.amount_ml, DISPLAY_UNIT)) : '')
-      setFAt(toHouseholdInputValue(new Date(row.fed_at)))
-    } else if (entry.kind === 'diaper') {
-      const row = shown.diapers.find((r) => r.id === entry.id)
-      if (!row) return
-      setDType(row.diaper_type)
-      setDAt(toHouseholdInputValue(new Date(row.changed_at)))
-    } else if (entry.kind === 'nursing') {
-      const row = shown.nursing.find((r) => r.id === entry.id)
-      if (!row || !row.ended_at) return
-      setNSide(row.side)
-      setNStart(toHouseholdInputValue(new Date(row.started_at)))
-      setNEnd(toHouseholdInputValue(new Date(row.ended_at)))
-    } else {
-      const row = shown.sleep.find((r) => r.id === entry.id)
-      if (!row || !row.ended_at) return
-      setSStart(toHouseholdInputValue(new Date(row.started_at)))
-      setSEnd(toHouseholdInputValue(new Date(row.ended_at)))
-    }
-
+    if (!editableRowOf(entry)) return
     setEditing({ kind: entry.kind, id: entry.id })
-  }
-
-  async function saveEdit() {
-    if (!editing || !baby || busy) return
-    setErr(null)
-
-    let send: () => Promise<{ error: string | null; queued?: boolean }>
-    let problem: PastRangeProblem | null
-
-    const editedFeed =
-      editing.kind === 'feeding' ? shown.feedings.find((r) => r.id === editing.id) : undefined
-    // A bottle with a breakdown is saved by its own panel (BottleEditPanel).
-    if (editing.kind === 'feeding' && editedFeed && isInventoryBottleFeed(editedFeed)) return
-    if (editing.kind === 'feeding') {
-      const amount = fAmount.trim() === '' ? null : Number(fAmount)
-      if (amount !== null && (!Number.isFinite(amount) || amount < 0)) {
-        setErr(t('history.amountNotNumber', { unit: t(`unit.${DISPLAY_UNIT}`) }))
-        return
-      }
-      const amountMl = fType === 'bottle' && amount !== null ? unitToMl(amount, DISPLAY_UNIT) : null
-      // "Sobró" is a bottle's (D-11b), never more than its total.
-      const leftoverMl = fType === 'bottle' ? fLeftover.ml : null
-      if (fType === 'bottle' && fLeftover.bad) {
-        setErr(t('bottle.leftoverNotNumber'))
-        return
-      }
-      if (validateLeftover(leftoverMl, amountMl ?? 0) === 'too_much') {
-        setErr(t('bottle.leftoverTooMuch'))
-        return
-      }
-      const at = instant(fAt)
-      problem = checkPastRange(at, undefined, Date.now())
-      const id = editing.id
-      const queueOnly = !!editedFeed?.pending
-      send = () =>
-        updateFeeding(
-          id,
-          { feeding_type: fType, amount_ml: amountMl, fed_at: at!, leftover_ml: leftoverMl },
-          { queueOnly },
-        )
-    } else if (editing.kind === 'diaper') {
-      const at = instant(dAt)
-      problem = checkPastRange(at, undefined, Date.now())
-      const id = editing.id
-      send = () => updateDiaper(id, { diaper_type: dType, changed_at: at! })
-    } else if (editing.kind === 'nursing') {
-      const start = instant(nStart)
-      const end = instant(nEnd)
-      problem = checkPastRange(start, end, Date.now())
-      const id = editing.id
-      send = () => updateNursing(id, { side: nSide, started_at: start!, ended_at: end })
-    } else {
-      const start = instant(sStart)
-      const end = instant(sEnd)
-      problem = checkPastRange(start, end, Date.now())
-      const id = editing.id
-      send = () => updateSleep(id, { started_at: start!, ended_at: end })
-    }
-
-    if (problem) {
-      setErr(problemText(problem))
-      return
-    }
-
-    setBusy(true)
-    const result = await send()
-    if (result.error) {
-      setErr(t('common.couldNotSave', { error: result.error }))
-    } else {
-      setEditing(null)
-      confirm(result.queued ? t('common.queued') : t('common.saved'))
-      refresh(baby.id)
-      reloadPending()
-    }
-    setBusy(false)
   }
 
   async function deleteEntry(entry: ActivityEntry) {
@@ -913,17 +811,6 @@ export function SectionPage({ section }: { section: Section }) {
     return `${clockTime(row.started_at, lang)}–${clockTime(row.ended_at, lang)} · ${durationBetween(row.started_at, row.ended_at, lang)}`
   }
 
-  const editButtons = (
-    <div className="row-tight">
-      <Btn disabled={busy} onClick={saveEdit}>
-        {t('common.save')}
-      </Btn>
-      <Btn variant="quiet" onClick={() => setEditing(null)}>
-        {t('common.cancel')}
-      </Btn>
-    </div>
-  )
-
   const needsRange = section === 'sleep' || (section === 'feeding' && pKind === 'breast')
 
   return (
@@ -1176,154 +1063,29 @@ export function SectionPage({ section }: { section: Section }) {
                         />
                       )}
 
-                      {isEditing && editing.kind === 'feeding' && !locked && (
-                        <div className="edit-panel">
-                          <div className="row">
-                            {(['bottle', 'solid', 'nursing'] as FeedingType[]).map((type) => (
-                              <Btn
-                                key={type}
-                                variant={fType === type ? 'action' : 'quiet'}
-                                onClick={() => setFType(type)}
-                              >
-                                {t(`feedingButton.${type}`)}
-                              </Btn>
-                            ))}
-                          </div>
-                          {fType === 'bottle' && (
-                            <input
-                              className="input narrow"
-                              value={fAmount}
-                              onChange={(e) => setFAmount(e.target.value)}
-                              inputMode="decimal"
-                              placeholder={t(`unit.${DISPLAY_UNIT}`)}
-                              aria-label={t('history.amountIn', {
-                                unit: t(`unit.${DISPLAY_UNIT}`),
-                              })}
+                      {isEditing &&
+                        !(editing.kind === 'feeding' && locked) &&
+                        (() => {
+                          const target = editableRowOf(entry)
+                          if (!target) return null
+                          return (
+                            <EntryEditPanel
+                              key={`${entry.kind}-${entry.id}`}
+                              target={target}
+                              idPrefix={`edit-${entry.id}`}
+                              maxInput={maxInput}
+                              onCancel={() => setEditing(null)}
+                              onError={(message) => setErr(message)}
+                              onSaved={(message) => {
+                                setErr(null)
+                                setEditing(null)
+                                confirm(message)
+                                refresh(baby.id)
+                                reloadPending()
+                              }}
                             />
-                          )}
-                          {fType === 'bottle' && feedRow && estimates.get(feedRow.id) && (
-                            // The estimate is shown, never edited (D-14b).
-                            <p className="meta">
-                              {legacyBottleLine(
-                                { ...feedRow, leftover_ml: null },
-                                estimates.get(feedRow.id),
-                                lang,
-                              )}{' '}
-                              {t('bottle.estimatedHint')}
-                            </p>
-                          )}
-                          {fType === 'bottle' && (
-                            <LeftoverField
-                              key={entry.id}
-                              id={`edit-leftover-${entry.id}`}
-                              initialMl={feedRow?.leftover_ml ?? null}
-                              disabled={busy}
-                              onChange={setFLeftover}
-                            />
-                          )}
-                          <input
-                            type="datetime-local"
-                            className="input"
-                            value={fAt}
-                            onChange={(e) => setFAt(e.target.value)}
-                            max={maxInput}
-                            aria-label={t('common.timeItHappened')}
-                          />
-                          {editButtons}
-                        </div>
-                      )}
-
-                      {isEditing && editing.kind === 'diaper' && (
-                        <div className="edit-panel">
-                          <div className="row row-wrap">
-                            {(['wet', 'dirty', 'both'] as DiaperType[]).map((type) => (
-                              <Btn
-                                key={type}
-                                variant={dType === type ? 'action' : 'quiet'}
-                                onClick={() => setDType(type)}
-                              >
-                                {t(`diaperButton.${type}`)}
-                              </Btn>
-                            ))}
-                          </div>
-                          <input
-                            type="datetime-local"
-                            className="input"
-                            value={dAt}
-                            onChange={(e) => setDAt(e.target.value)}
-                            max={maxInput}
-                            aria-label={t('common.timeItHappened')}
-                          />
-                          {editButtons}
-                        </div>
-                      )}
-
-                      {isEditing && editing.kind === 'nursing' && (
-                        <div className="edit-panel">
-                          <div className="row">
-                            {(['left', 'right'] as Side[]).map((s) => (
-                              <Btn
-                                key={s}
-                                variant={nSide === s ? 'action' : 'quiet'}
-                                onClick={() => setNSide(s)}
-                              >
-                                {t(`sideButton.${s}`)}
-                              </Btn>
-                            ))}
-                          </div>
-                          <label className="label" htmlFor="edit-nursing-start">
-                            {t('common.started')}
-                          </label>
-                          <input
-                            id="edit-nursing-start"
-                            type="datetime-local"
-                            className="input"
-                            value={nStart}
-                            onChange={(e) => setNStart(e.target.value)}
-                            max={maxInput}
-                          />
-                          <label className="label" htmlFor="edit-nursing-end">
-                            {t('common.ended')}
-                          </label>
-                          <input
-                            id="edit-nursing-end"
-                            type="datetime-local"
-                            className="input"
-                            value={nEnd}
-                            onChange={(e) => setNEnd(e.target.value)}
-                            max={maxInput}
-                          />
-                          {editButtons}
-                        </div>
-                      )}
-
-                      {isEditing && editing.kind === 'sleep' && (
-                        <div className="edit-panel">
-                          <label className="label" htmlFor="edit-sleep-start">
-                            {t('common.started')}
-                          </label>
-                          <input
-                            id="edit-sleep-start"
-                            type="datetime-local"
-                            className="input"
-                            value={sStart}
-                            onChange={(e) => setSStart(e.target.value)}
-                            max={maxInput}
-                          />
-                          <label className="label" htmlFor="edit-sleep-end">
-                            {t('common.ended')}
-                          </label>
-                          <input
-                            id="edit-sleep-end"
-                            type="datetime-local"
-                            className="input"
-                            value={sEnd}
-                            onChange={(e) => setSEnd(e.target.value)}
-                            max={maxInput}
-                          />
-                          {editButtons}
-                        </div>
-                      )}
+                          )
+                        })()}
                     </div>
                   )
                 })}
